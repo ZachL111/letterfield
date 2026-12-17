@@ -81,7 +81,7 @@ function preloadField(i) {
   if (FIELDS[i]) new Image().src = `assets/photos/${FIELDS[i].slug}.jpg`;
 }
 function creditLine(f) {
-  return h('span', null, `${f.place} · Photo: `, h('a', { href: f.sourceUrl, target: '_blank', rel: 'noopener' }, f.author), ` · ${f.license}`);
+  return h('span', null, `${f.place} · Photo: `, h('a', { href: f.sourceUrl, target: '_blank', rel: 'noopener' }, f.author), ' · ', h('span', { class: 'nowrap' }, f.license));
 }
 function wallLabel(i) {
   const f = FIELDS[i];
@@ -296,6 +296,8 @@ function layout() {
     const inner = Math.min(m.W - 56, 1240);
     sideW = Math.round(Math.min(inner * 0.47, 620));
     scr.style.setProperty('--side', `${sideW}px`);
+    document.documentElement.style.setProperty('--side', `${sideW}px`);
+    document.documentElement.style.setProperty('--side-right', `${Math.max(28, (m.W - Math.min(m.W, 1260)) / 2 + 28)}px`);
   } else {
     sideW = Math.min(m.W, m.big ? 780 : 500) - 28;
   }
@@ -409,7 +411,7 @@ function renderStick(missWord) {
     m.append(game.msg.text);
     rail.replaceChildren(m);
   } else if (!word) {
-    rail.replaceChildren(h('span', { class: 'hintline' }, 'Slide across the letters to spell a word'));
+    rail.replaceChildren(h('span', { class: 'hintline' }, h('span', { class: 'long' }, 'Slide across the letters to spell a word'), h('span', { class: 'short' }, 'Slide across the letters')));
   } else {
     rail.replaceChildren(...[...word].map((c) => h('span', { class: 'mini' }, c)));
   }
@@ -668,9 +670,19 @@ function closeVeil() {
   document.querySelectorAll('.veil').forEach((v) => v.remove());
   document.body.classList.remove('clear');
 }
-function veil(content, { center = false, dismiss = true, clear = false } = {}) {
+function veil(content, { center = false, dismiss = true, clear = false, side = false } = {}) {
   closeVeil();
-  const v = h('div', { class: `veil${center ? ' center' : ''}${clear ? ' clear-veil' : ''}`, role: 'dialog', 'aria-modal': 'true' }, content);
+  // the sheet's text scrolls if the screen is short; its buttons stay in view at the bottom
+  if (content.classList?.contains('sheet')) {
+    const kids = [...content.children];
+    const last = kids[kids.length - 1];
+    const foot = last?.classList.contains('actions') ? last : null;
+    const fixed = kids.filter((k) => k.classList.contains('stamp'));
+    const body = h('div', { class: 'sheet-body' }, kids.filter((k) => k !== foot && !fixed.includes(k)));
+    content.replaceChildren(...fixed, body, ...(foot ? [foot] : []));
+  }
+  const cls = `veil${center ? ' center' : ''}${clear ? ' clear-veil' : ''}${side ? ' side-sheet' : ''}`;
+  const v = h('div', { class: cls, role: 'dialog', 'aria-modal': 'true' }, content);
   if (dismiss) v.addEventListener('click', (e) => e.target === v && closeVeil());
   document.body.append(v);
   // move focus into the sheet for keyboard users; touch users get no focus ring
@@ -711,7 +723,7 @@ function showLevelComplete(n) {
         h('button', { class: 'btn plain', onclick: showHome }, 'Home'),
       ),
     ),
-    { dismiss: false },
+    { dismiss: false, side: !!app.firstChild?.classList.contains('wide') },
   );
 }
 
@@ -832,6 +844,7 @@ function showHelp() {
       'div',
       { class: 'sheet' },
       h('h2', null, 'How to play'),
+      h('div', { class: 'help-steps' },
       step(h('div', { class: 'demo-stack' }, demoRow('sun', true), demoRow('nest', false)), 'Each row of boxes is a hidden word. Fill every row to finish the level.'),
       step(
         h('div', { class: 'demo demo-swipe' }, demoTile('s', 1, true), demoTile('u', 2, true), demoTile('n', 1, true)),
@@ -840,6 +853,7 @@ function showHelp() {
       step(h('div', { class: 'demo' }, demoTile('e', 3)), 'The dots show how many of the words still to find use that letter. When no word needs a letter any more, it goes away.'),
       step(h('span', { class: 'demo-icon', html: ICON.bulb }), 'Hint shows one letter and Big hint shows five. Both are always free. Tap a row first to aim Hint at that word.'),
       step(h('span', { class: 'demo-icon', html: ICON.star }), 'Real words that are not in the rows count as extra words. There is no timer, so take your time.'),
+      ),
       h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: closeVeil }, 'Got it')),
     ),
     { center: true },
@@ -864,7 +878,7 @@ function showCredits() {
       h('p', null, 'Zilla Slab by Typotheque for Mozilla, and Atkinson Hyperlegible by the Braille Institute of America. Both under the SIL Open Font License.'),
       h('h3', null, 'Words'),
       h('p', null, 'Word lists from SCOWL, copyright Kevin Atkinson and contributors.'),
-      h('div', { class: 'actions sticky' }, h('button', { class: 'btn primary', onclick: () => (game ? closeVeil() : showHome()) }, game ? 'Back to the puzzle' : 'Close')),
+      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => (game ? closeVeil() : showHome()) }, game ? 'Back to the puzzle' : 'Close')),
     ),
   );
 }

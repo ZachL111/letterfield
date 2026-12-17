@@ -1,7 +1,7 @@
 // Keeps Letterfield playable without a connection once it has been opened.
 // Game files: try the network first so updates arrive, fall back to the saved copy.
 // Photographs, fonts and icons: use the saved copy first; they never change in place.
-const VERSION = 'letterfield-2026-12-16a';
+const VERSION = 'letterfield-2026-12-16b';
 const MEDIA = 'letterfield-media-1';
 const CORE = [
   './',
