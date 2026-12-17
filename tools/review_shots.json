@@ -1,0 +1,22 @@
+[
+  {"name":"01-home-phone","prefs":{"helped":true,"done":36,"cur":null}},
+  {"name":"02-first-start-help","js":"__letterfield.startLevel(1)","wait":900},
+  {"name":"03-level1-fresh","prefs":{"helped":true},"js":"__letterfield.startLevel(1)"},
+  {"name":"04-level9-midplay","prefs":{"helped":true,"done":8},"js":"__letterfield.startLevel(9); const L=__letterfield.game.level; __letterfield.spell(L.answers[0]); __letterfield.trySubmit(); __letterfield.spell(L.answers[2]); __letterfield.trySubmit(); __letterfield.chooseRow(3); __letterfield.useHint(); __letterfield.spell(L.answers[3].slice(0,2));","wait":1200},
+  {"name":"05-level37-extra-toast","prefs":{"helped":true,"done":36},"js":"__letterfield.startLevel(37); const L=__letterfield.game.level; __letterfield.spell(L.answers[1]); __letterfield.trySubmit(); const budget={}; L.tiles.forEach(t=>budget[t.letter]=(budget[t.letter]||0)+t.left); const w=[...L.dictionary].find(w=>w.length===4&&!L.answers.includes(w)&&[...w].every(c=>(budget[c]||0)>=[...w].filter(x=>x===c).length)); if(w){__letterfield.spell(w); __letterfield.trySubmit();}","wait":350},
+  {"name":"06-level421-eight-rows","prefs":{"helped":true,"done":420},"js":"__letterfield.startLevel(421); const L=__letterfield.game.level; for (const i of [0,3,5]) { __letterfield.spell(L.answers[i]); __letterfield.trySubmit(); }","wait":1300},
+  {"name":"07-miss-shake","prefs":{"helped":true,"done":20},"js":"__letterfield.startLevel(21); const L=__letterfield.game.level; const t=L.tiles.filter(t=>t.left>0); let w=''; for (const x of t) { if(!w.includes(x.letter)) w+=x.letter; if (w.length===4) break; } __letterfield.spell(w); __letterfield.trySubmit();","wait":180},
+  {"name":"08-level-complete","prefs":{"helped":true,"done":12},"js":"__letterfield.startLevel(13); const L=__letterfield.game.level; for (const w of L.answers) { __letterfield.spell(w); __letterfield.trySubmit(); }","wait":2600},
+  {"name":"09-field-postcard","prefs":{"helped":true,"done":149},"js":"__letterfield.startLevel(150); const L=__letterfield.game.level; for (const w of L.answers) { __letterfield.spell(w); __letterfield.trySubmit(); }","wait":3200},
+  {"name":"10-fields-list","prefs":{"helped":true,"done":130},"js":"__letterfield.showFields()","wait":900},
+  {"name":"11-field-levels","prefs":{"helped":true,"done":130},"js":"__letterfield.showFieldLevels(2)"},
+  {"name":"12-menu","prefs":{"helped":true,"done":60},"js":"__letterfield.startLevel(61); __letterfield.showMenu()"},
+  {"name":"13-extras-sheet","prefs":{"helped":true,"done":36},"js":"__letterfield.startLevel(37); const L=__letterfield.game.level; const budget={}; L.tiles.forEach(t=>budget[t.letter]=(budget[t.letter]||0)+t.left); const ws=[...L.dictionary].filter(w=>w.length<=5&&!L.answers.includes(w)&&[...w].every(c=>(budget[c]||0)>=[...w].filter(x=>x===c).length)).slice(0,6); for (const w of ws){__letterfield.spell(w); __letterfield.trySubmit();} __letterfield.showExtras();","wait":900},
+  {"name":"14-credits","prefs":{"helped":true},"js":"__letterfield.startLevel(1); __letterfield.showCredits()"},
+  {"name":"15-small-phone-late","w":360,"h":740,"prefs":{"helped":true,"done":560},"js":"__letterfield.startLevel(561); const L=__letterfield.game.level; __letterfield.spell(L.answers[0]); __letterfield.trySubmit(); __letterfield.spell(L.answers[7].slice(0,4));","wait":1200},
+  {"name":"16-desktop-home","w":1440,"h":900,"scale":1,"mobile":false,"prefs":{"helped":true,"done":260}},
+  {"name":"17-desktop-game","w":1440,"h":900,"scale":1,"mobile":false,"prefs":{"helped":true,"done":260},"js":"__letterfield.startLevel(261); const L=__letterfield.game.level; __letterfield.spell(L.answers[2]); __letterfield.trySubmit(); __letterfield.spell(L.answers[6]); __letterfield.trySubmit();","wait":1300},
+  {"name":"18-home-last-field","prefs":{"helped":true,"done":575}},
+  {"name":"19-game-field8","prefs":{"helped":true,"done":372},"js":"__letterfield.startLevel(373); const L=__letterfield.game.level; __letterfield.spell(L.answers[1]); __letterfield.trySubmit();","wait":1200},
+  {"name":"20-game-field4","prefs":{"helped":true,"done":171},"js":"__letterfield.startLevel(172); const L=__letterfield.game.level; __letterfield.spell(L.answers[0]); __letterfield.trySubmit(); __letterfield.useHint();","wait":1200}
+]

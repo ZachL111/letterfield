@@ -1,0 +1,15 @@
+{
+  "name": "letterfield",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8765 --bind 127.0.0.1",
+    "test": "node tests/levels.test.mjs && node tests/engine.test.mjs"
+  },
+  "devDependencies": {
+    "@fontsource/atkinson-hyperlegible": "5.3.1",
+    "@fontsource/zilla-slab": "5.3.1",
+    "puppeteer-core": "26.2.0"
+  }
+}
