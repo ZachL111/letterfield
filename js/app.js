@@ -92,6 +92,7 @@ function wallLabel(i) {
 function screen(cls, ...kids) {
   closeVeil();
   game = cls.includes('game') ? game : null;
+  document.body.dataset.screen = cls.split(' ')[0];
   const el = h('section', { class: `screen ${cls} enter` }, ...kids);
   app.replaceChildren(el);
   return el;
@@ -141,8 +142,12 @@ function showFields() {
         { class: 'pc-text' },
         h('span', { class: 'pc-no' }, `Field ${i + 1} · Levels ${first} to ${last}`),
         h('span', { class: 'pc-name' }, f.field),
-        open ? h('span', { class: 'pc-count' }, `${count} of ${LEVELS_PER_FIELD}`) : h('span', { class: 'pc-count', html: `${ICON.lock}<span>Not open yet</span>` }),
-        h('span', { class: 'pc-bar', style: `--c:${f.accent}` }, h('i', { style: `width:${(count / LEVELS_PER_FIELD) * 100}%` })),
+        !open
+          ? h('span', { class: 'pc-count', html: `${ICON.lock}<span>Not open yet</span>` })
+          : count >= LEVELS_PER_FIELD
+            ? h('span', { class: 'pc-count done', html: `${ICON.check}<span>Finished</span>` })
+            : h('span', { class: 'pc-count' }, `${count} of ${LEVELS_PER_FIELD}`),
+        open && count < LEVELS_PER_FIELD ? h('span', { class: 'pc-bar', style: `--c:${f.accent}` }, h('i', { style: `width:${(count / LEVELS_PER_FIELD) * 100}%` })) : null,
       ),
     );
   });
@@ -164,7 +169,12 @@ function showFieldLevels(i) {
   for (let n = first; n < first + LEVELS_PER_FIELD && n <= total(); n++) {
     const state = n <= prefs.done ? 'done' : n === prefs.done + 1 ? 'now' : 'locked';
     buttons.push(
-      h('button', { class: `lv ${state}`, 'aria-label': `Level ${n}${state === 'done' ? ', done' : state === 'locked' ? ', not open yet' : ''}`, disabled: state === 'locked' ? true : null, onclick: () => startLevel(n) }, String(n)),
+      h(
+        'button',
+        { class: `lv ${state}`, 'aria-label': `Level ${n}${state === 'done' ? ', done' : state === 'locked' ? ', not open yet' : ''}`, disabled: state === 'locked' ? true : null, onclick: () => startLevel(n) },
+        h('span', null, String(n)),
+        state === 'done' ? h('span', { class: 'lv-mark', html: ICON.check }) : null,
+      ),
     );
   }
   screen(
@@ -330,8 +340,13 @@ function renderStick(missWord) {
   const { rail, erase, ok } = game.els;
   const word = missWord ?? game.level.word;
   rail.classList.toggle('miss', !!missWord);
-  if (!word) {
-    rail.replaceChildren(h('span', { class: 'hintline' }, game.level.solved.some(Boolean) ? 'Tap letters to spell a word' : 'Tap the letters to spell a word'));
+  if (!word && game.msg) {
+    const m = h('span', { class: `rail-msg${game.msg.star ? ' star' : ''}`, role: 'status' });
+    if (game.msg.star) m.innerHTML = ICON.star;
+    m.append(game.msg.text);
+    rail.replaceChildren(m);
+  } else if (!word) {
+    rail.replaceChildren(h('span', { class: 'hintline' }, 'Tap the letters to spell a word'));
   } else {
     rail.replaceChildren(...[...word].map((c) => h('span', { class: 'mini' }, c)));
   }
@@ -362,6 +377,7 @@ function chooseRow(i) {
 function tapTile(id) {
   const L = game.level;
   if (!L.tap(id)) return false;
+  game.msg = null;
   sfx.tap(L.selection.length - 1);
   buzz(8);
   renderTray();
@@ -485,21 +501,27 @@ function trySubmit() {
       renderTray();
       renderStick();
       break;
-    case 'miss':
+    case 'miss': {
       sfx.miss();
-      toast('Not in the word list');
       renderTray();
       renderStick(r.word);
       game.busy = true;
+      const g = game;
       setTimeout(() => {
-        if (!game) return;
+        if (game !== g) return;
         game.busy = false;
-        renderStick();
+        toast('Not in the word list');
       }, 520);
       break;
-    case 'short':
-      toast('Words need at least 3 letters');
+    }
+    case 'short': {
+      const rail = game.els.rail;
+      rail.classList.remove('miss');
+      void rail.offsetWidth;
+      rail.classList.add('miss');
+      setTimeout(() => rail.classList.remove('miss'), 460);
       break;
+    }
   }
 }
 
@@ -625,11 +647,15 @@ function veil(content, { center = false, dismiss = true, clear = false } = {}) {
 function progressCells(n) {
   const fi = fieldOf(n);
   const first = fi * LEVELS_PER_FIELD + 1;
-  return h(
-    'div',
-    { class: 'progress-cells', 'aria-label': `${clamp(prefs.done - first + 1, 0, 50)} of 50 levels done in ${FIELDS[fi].field}` },
-    Array.from({ length: LEVELS_PER_FIELD }, (_, k) => h('i', { class: first + k === n ? 'now' : first + k <= prefs.done ? 'on' : '' })),
-  );
+  const count = clamp(prefs.done - first + 1, 0, LEVELS_PER_FIELD);
+  return [
+    h('p', { class: 'progress-label' }, `${count} of ${LEVELS_PER_FIELD} done in ${FIELDS[fi].field}`),
+    h(
+      'div',
+      { class: 'progress-cells', 'aria-hidden': 'true' },
+      Array.from({ length: LEVELS_PER_FIELD }, (_, k) => h('i', { class: first + k === n ? 'now' : first + k <= prefs.done ? 'on' : '' })),
+    ),
+  ];
 }
 
 function showLevelComplete(n) {
@@ -664,6 +690,7 @@ function showPostcard(fi, n) {
     h(
       'div',
       { class: 'sheet postcard-card' },
+      h('div', { class: 'stamp', 'aria-hidden': 'true' }, h('img', { src: `assets/photos/${f.slug}-thumb.jpg`, alt: '' }), h('span', null, `No. ${fi + 1}`)),
       h('p', { class: 'kicker' }, last ? 'Every field finished' : `Field ${fi + 1} of ${FIELDS.length} finished`),
       h('h2', null, f.field),
       h('p', { class: 'place' }, f.place),
@@ -688,11 +715,13 @@ function showMenu() {
   const f = FIELDS[fieldOf(game.n)];
   const toggle = (label, key, after) => {
     const sw = h('span', { class: `switch${prefs[key] ? ' on' : ''}` });
-    const btn = h('button', { class: 'menu-item', role: 'switch', 'aria-checked': String(!!prefs[key]) }, label, sw);
+    const word = h('span', { class: 'switch-word' }, prefs[key] ? 'On' : 'Off');
+    const btn = h('button', { class: 'menu-item', role: 'switch', 'aria-checked': String(!!prefs[key]) }, label, h('span', { class: 'switch-wrap' }, word, sw));
     btn.addEventListener('click', () => {
       prefs[key] = !prefs[key];
       persist();
       sw.classList.toggle('on', prefs[key]);
+      word.textContent = prefs[key] ? 'On' : 'Off';
       btn.setAttribute('aria-checked', String(prefs[key]));
       after?.();
     });
@@ -797,7 +826,7 @@ function showCredits() {
       h('p', null, 'Zilla Slab by Typotheque for Mozilla, and Atkinson Hyperlegible by the Braille Institute of America. Both under the SIL Open Font License.'),
       h('h3', null, 'Words'),
       h('p', null, 'Word lists from SCOWL, copyright Kevin Atkinson and contributors.'),
-      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: closeVeil }, 'Close')),
+      h('div', { class: 'actions sticky' }, h('button', { class: 'btn primary', onclick: () => (game ? closeVeil() : showHome()) }, game ? 'Back to the puzzle' : 'Close')),
     ),
   );
 }
@@ -805,12 +834,15 @@ function showCredits() {
 // short messages above the word being spelled (or at the top of the screen elsewhere)
 function toast(text, star = false) {
   if (!game) return toastAt(null, text);
-  game.els.stick.querySelector('.toast')?.remove();
-  const t = h('div', { class: `toast${star ? ' star' : ''}`, role: 'status' });
-  if (star) t.innerHTML = ICON.star;
-  t.append(text);
-  game.els.stick.append(t);
-  setTimeout(() => t.remove(), 2000);
+  clearTimeout(game.msgTimer);
+  game.msg = { text, star };
+  renderStick();
+  const g = game;
+  game.msgTimer = setTimeout(() => {
+    if (game !== g) return;
+    game.msg = null;
+    renderStick();
+  }, 2200);
 }
 function toastAt(_, text) {
   document.querySelector('.toast.float')?.remove();
