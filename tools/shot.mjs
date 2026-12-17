@@ -20,7 +20,7 @@ await new Promise((r) => setTimeout(r, 700));
 const browser = await puppeteer.launch({
   executablePath: path.join(os.homedir(), '.local/opt/chrome-headless-shell/chrome-headless-shell'),
   headless: true,
-  args: ['--autoplay-policy=no-user-gesture-required'],
+  args: ['--mute-audio'],
 });
 const stub = fs.readFileSync(path.join(root, 'tools/dev/credits-stub.json'));
 const realCredits = fs.existsSync(path.join(root, 'assets/photos/credits.json'));
@@ -44,8 +44,8 @@ try {
     });
     await page.evaluateOnNewDocument((prefs) => {
       localStorage.clear();
-      if (prefs) localStorage.setItem('letterfield.v2', JSON.stringify(prefs));
-    }, s.prefs || null);
+      localStorage.setItem('letterfield.v2', JSON.stringify({ ...prefs, sound: false }));
+    }, s.prefs || {});
     await page.goto(`http://127.0.0.1:${port}/${s.query || ''}`, { waitUntil: 'networkidle0' });
     await page.waitForFunction(() => window.__letterfield && document.querySelector('.screen'));
     await page.evaluate(() => document.fonts.ready);

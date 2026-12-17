@@ -241,18 +241,23 @@ function buildGame() {
   els.tray.addEventListener('pointercancel', onTrayUp);
   els.tray.addEventListener('contextmenu', (e) => e.preventDefault());
   els.title = h('div', { class: 'title shadowed' }, h('span', { class: 'field-name' }, f.field), h('span', { class: 'level-no' }, `Level ${game.n}`));
-  screen(
-    'game',
-    h('header', { class: 'bar' }, h('button', { class: 'round', 'aria-label': 'Menu', html: ICON.menu, onclick: showMenu }), els.title, els.extras),
-    els.board,
+  els.side = h(
+    'div',
+    { class: 'side' },
     els.stick,
     els.tray,
     h(
       'nav',
       { class: 'tools' },
-      h('button', { class: 'tool shadowed', onclick: useHint, 'aria-label': 'Hint: show one letter' }, h('span', { class: 'disc', html: ICON.bulb }), 'Hint'),
-      h('button', { class: 'tool shadowed', onclick: useBigHint, 'aria-label': 'Big hint: show five letters' }, h('span', { class: 'disc', html: ICON.burst }), 'Big hint'),
+      h('button', { class: 'tool hint shadowed', onclick: useHint, 'aria-label': 'Hint: show one letter' }, h('span', { class: 'disc', html: ICON.bulb }), h('span', { class: 'tool-label' }, 'Hint')),
+      h('button', { class: 'tool big-hint shadowed', onclick: useBigHint, 'aria-label': 'Big hint: show five letters' }, h('span', { class: 'disc', html: ICON.burst }), h('span', { class: 'tool-label' }, 'Big hint')),
     ),
+  );
+  screen(
+    'game',
+    h('header', { class: 'bar' }, h('button', { class: 'round', 'aria-label': 'Menu', html: ICON.menu, onclick: showMenu }), els.title, els.extras),
+    els.board,
+    els.side,
   );
   renderBoard();
   renderTray();
@@ -261,29 +266,69 @@ function buildGame() {
   layout();
 }
 
-// sizes that make the level fit the screen
+// Sizes that make the level fit the screen. Three arrangements:
+//   phone upright: one column; short screens (a phone browser with its toolbars) put the hint
+//   buttons beside the word strip; big screens (a tablet) scale everything up; wide screens (a
+//   tablet on its side, a computer) put the rows on the left and the letters on the right.
+function screenMode() {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const big = Math.min(W, H) >= 600;
+  const wide = W >= 900 && W / H >= 1.15;
+  const short = !wide && H < 720;
+  return { W, H, big, wide, short };
+}
+
 function layout() {
   if (!game) return;
   const { els, level: L } = game;
-  const width = Math.min(window.innerWidth, 500) - 28;
+  const m = screenMode();
+  const scr = app.firstChild;
+  scr.classList.toggle('big', m.big);
+  scr.classList.toggle('wide', m.wide);
+  scr.classList.toggle('short', m.short);
   const cols = L.cols;
-  let tile = clamp(Math.floor((width - 28 - (cols - 1) * 10) / cols), 52, cols === 3 ? 92 : 86);
+  const rows = L.rows;
+  const tgap = m.big ? 14 : 10;
+  const tpad = m.big ? 18 : 14;
+  let sideW;
+  if (m.wide) {
+    const inner = Math.min(m.W - 56, 1240);
+    sideW = Math.round(Math.min(inner * 0.47, 620));
+    scr.style.setProperty('--side', `${sideW}px`);
+  } else {
+    sideW = Math.min(m.W, m.big ? 780 : 500) - 28;
+  }
+  const maxTile = m.big ? 138 : cols === 3 ? 92 : 86;
+  const minTile = m.H < 600 ? 44 : 50;
+  let tile = clamp(Math.floor((sideW - 2 * tpad - (cols - 1) * tgap) / cols), minTile, maxTile);
+  if (m.wide) {
+    // the letters, the word strip and the hint buttons share the height
+    const chrome = (m.big ? 76 : 62) + (m.big ? 92 : 76) + (m.big ? 128 : 100) + 40;
+    tile = Math.min(tile, Math.floor((m.H - chrome - 2 * tpad - (rows - 1) * tgap) / rows));
+    tile = Math.max(tile, minTile);
+  }
   const longest = Math.max(...L.answers.map((w) => w.length));
   const nRows = L.answers.length;
-  const style = app.firstChild.style;
-  for (let k = 0; k < 8; k++) {
+  const maxSlot = m.big ? 78 : 56;
+  const wantSlot = m.big ? 50 : 38;
+  const style = scr.style;
+  style.setProperty('--tgap', `${tgap}px`);
+  style.setProperty('--tpad', `${tpad}px`);
+  for (let k = 0; k < 14; k++) {
     style.setProperty('--tile', `${tile}px`);
     style.setProperty('--pip', `${Math.max(7, Math.round(tile * 0.1))}px`);
     style.setProperty('--pip-gap', `${Math.max(4, Math.round(tile * 0.065))}px`);
-    els.tray.style.width = `${cols * tile + (cols - 1) * 10 + 28}px`;
+    els.tray.style.width = `${cols * tile + (cols - 1) * tgap + 2 * tpad}px`;
     const boardH = els.board.clientHeight - 12;
-    const gap = clamp(Math.round(boardH / nRows / 7), 5, 9);
+    const boardW = els.board.clientWidth - 16;
+    const gap = clamp(Math.round(boardH / nRows / 7), 5, m.big ? 12 : 9);
     const byH = Math.floor((boardH - (nRows - 1) * gap) / nRows);
-    const byW = Math.floor((width - (longest - 1) * gap * 0.75) / longest);
-    const slot = clamp(Math.min(byH, byW, 56), 26, 56);
+    const byW = Math.floor((boardW - (longest - 1) * gap * 0.75) / longest);
+    const slot = clamp(Math.min(byH, byW, maxSlot), 22, maxSlot);
     style.setProperty('--slot', `${slot}px`);
     style.setProperty('--gap', `${gap}px`);
-    if (slot >= 38 || tile <= 56) break;
+    if (m.wide || slot >= wantSlot || tile <= minTile + 4) break;
     tile -= 4;
   }
   drawTrail();
