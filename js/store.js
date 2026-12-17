@@ -1,5 +1,5 @@
 // Progress and settings, kept in this browser's local storage.
-const KEY = 'letterfield.v1';
+const KEY = 'letterfield.v2';
 const DEFAULTS = { done: 0, cur: null, extras: 0, sound: true, buzz: true, helped: false };
 
 export function load() {

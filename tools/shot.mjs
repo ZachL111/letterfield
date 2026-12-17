@@ -44,7 +44,7 @@ try {
     });
     await page.evaluateOnNewDocument((prefs) => {
       localStorage.clear();
-      if (prefs) localStorage.setItem('letterfield.v1', JSON.stringify(prefs));
+      if (prefs) localStorage.setItem('letterfield.v2', JSON.stringify(prefs));
     }, s.prefs || null);
     await page.goto(`http://127.0.0.1:${port}/${s.query || ''}`, { waitUntil: 'networkidle0' });
     await page.waitForFunction(() => window.__letterfield && document.querySelector('.screen'));

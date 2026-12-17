@@ -28,6 +28,7 @@ const ICON = {
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', '0 0 24 24').replace('stroke-width="2"', 'stroke-width="3"'),
   lock: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  burst: svg('<path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4M5.3 5.3l2.8 2.8M15.9 15.9l2.8 2.8M5.3 18.7l2.8-2.8M15.9 8.1l2.8-2.8"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>'),
 };
 const UP = (w) => w.toUpperCase();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -189,7 +190,7 @@ function startLevel(n) {
   n = clamp(n, 1, Math.min(prefs.done + 1, total()));
   const saved = prefs.cur && prefs.cur.n === n ? prefs.cur.s : null;
   const level = new Level(LEVELS[n - 1], DICT, saved);
-  game = { n, level, row: -1, busy: false, gesture: null, els: {} };
+  game = { n, level, row: -1, busy: false, gesture: null, els: {}, typed: '', msg: null };
   prefs.cur = { n, s: level.save() };
   persist();
   setField(fieldOf(n));
@@ -221,15 +222,19 @@ function buildGame() {
     return row;
   });
   els.rail = h('div', { class: 'rail', 'aria-live': 'polite' });
-  els.erase = h('button', { class: 'round', 'aria-label': 'Remove last letter', html: ICON.erase, onclick: () => eraseLetter() });
-  els.ok = h('button', { class: 'round ok', 'aria-label': 'Check word', html: ICON.check, onclick: () => trySubmit() });
-  els.stick = h('div', { class: 'stick' }, els.erase, els.rail, els.ok);
-  els.tray = h('div', { class: 'tray', 'aria-label': 'Letters' });
+  els.stick = h('div', { class: 'stick' }, els.rail);
+  els.tray = h('div', { class: 'tray', 'aria-label': 'Letters. Slide across touching letters to spell a word.', style: `--cols:${L.cols}` });
+  els.trail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  els.trail.setAttribute('class', 'trail');
+  els.trail.setAttribute('aria-hidden', 'true');
+  els.line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+  els.trail.append(els.line);
   els.cells = Array.from({ length: L.cells }, () => h('div', { class: 'cell' }));
-  els.tray.append(...els.cells);
-  els.tiles = L.tiles.map((t) =>
-    h('button', { class: 'tile', 'data-id': t.id, tabindex: '-1' }, h('span', { class: 'ltr' }, t.letter), h('span', { class: 'pips' })),
+  els.tray.append(...els.cells, els.trail);
+  els.tiles = L.letters.map((letter, c) =>
+    h('div', { class: 'tile', 'data-cell': c }, h('span', { class: 'ltr' }, letter), h('span', { class: 'pips' })),
   );
+  els.tiles.forEach((t, c) => L.alive[c] && els.cells[c].append(t));
   els.tray.addEventListener('pointerdown', onTrayDown);
   els.tray.addEventListener('pointermove', onTrayMove);
   els.tray.addEventListener('pointerup', onTrayUp);
@@ -245,8 +250,8 @@ function buildGame() {
     h(
       'nav',
       { class: 'tools' },
-      h('button', { class: 'tool shadowed', onclick: useHint }, h('span', { class: 'disc', html: ICON.bulb }), 'Hint'),
-      h('button', { class: 'tool shadowed', onclick: doShuffle }, h('span', { class: 'disc', html: ICON.shuffle }), 'Shuffle'),
+      h('button', { class: 'tool shadowed', onclick: useHint, 'aria-label': 'Hint: show one letter' }, h('span', { class: 'disc', html: ICON.bulb }), 'Hint'),
+      h('button', { class: 'tool shadowed', onclick: useBigHint, 'aria-label': 'Big hint: show five letters' }, h('span', { class: 'disc', html: ICON.burst }), 'Big hint'),
     ),
   );
   renderBoard();
@@ -261,17 +266,15 @@ function layout() {
   if (!game) return;
   const { els, level: L } = game;
   const width = Math.min(window.innerWidth, 500) - 28;
-  const cols = L.cells <= 6 || L.cells === 9 ? 3 : 4;
-  const rows = Math.ceil(L.cells / cols);
+  const cols = L.cols;
   let tile = clamp(Math.floor((width - 28 - (cols - 1) * 10) / cols), 52, cols === 3 ? 92 : 86);
   const longest = Math.max(...L.answers.map((w) => w.length));
   const nRows = L.answers.length;
   const style = app.firstChild.style;
-  els.tray.style.width = `${cols * tile + (cols - 1) * 10 + 28}px`;
   for (let k = 0; k < 8; k++) {
     style.setProperty('--tile', `${tile}px`);
-    style.setProperty('--pip', `${Math.max(6, Math.round(tile * 0.1))}px`);
-    style.setProperty('--pip-gap', `${Math.max(4, Math.round(tile * 0.07))}px`);
+    style.setProperty('--pip', `${Math.max(7, Math.round(tile * 0.1))}px`);
+    style.setProperty('--pip-gap', `${Math.max(4, Math.round(tile * 0.065))}px`);
     els.tray.style.width = `${cols * tile + (cols - 1) * 10 + 28}px`;
     const boardH = els.board.clientHeight - 12;
     const gap = clamp(Math.round(boardH / nRows / 7), 5, 9);
@@ -283,11 +286,11 @@ function layout() {
     if (slot >= 38 || tile <= 56) break;
     tile -= 4;
   }
-  void rows;
+  drawTrail();
 }
 addEventListener('resize', () => layout());
 
-function renderBoard(pop) {
+function renderBoard(pops = []) {
   const L = game.level;
   L.answers.forEach((w, i) => {
     const row = game.els.rows[i];
@@ -304,41 +307,56 @@ function renderBoard(pop) {
     else if (L.revealed[i].some(Boolean)) label += `, shown: ${[...w].map((c, k) => (L.revealed[i][k] ? UP(c) : 'blank')).join(' ')}`;
     row.setAttribute('aria-label', label);
   });
-  if (pop) {
-    const el = game.els.rows[pop[0]].children[pop[1]];
+  for (const [r, k] of pops) {
+    const el = game.els.rows[r].children[k];
     el.classList.remove('pop');
     void el.offsetWidth;
     el.classList.add('pop');
   }
 }
 
-function renderTray(goneIds = []) {
+function renderTray(gone = []) {
   const L = game.level;
-  const { tiles, cells } = game.els;
-  L.tiles.forEach((t) => {
-    const el = tiles[t.id];
-    const avail = L.available(t.id);
-    const pend = L.pending(t.id);
-    if (t.left <= 0) {
-      if (el.isConnected && goneIds.includes(t.id) && !reduceMotion) {
+  const { tiles } = game.els;
+  L.letters.forEach((letter, c) => {
+    const el = tiles[c];
+    if (!L.alive[c]) {
+      if (el.isConnected && gone.includes(c) && !reduceMotion) {
         el.classList.add('gone');
-        setTimeout(() => el.remove(), 360);
-      } else el.remove();
+        setTimeout(() => el.remove(), 380);
+      } else if (!el.classList.contains('gone')) el.remove();
       return;
     }
-    const cell = cells[L.positions[t.id]];
-    if (el.parentNode !== cell) cell.append(el);
-    el.classList.toggle('picked', pend > 0);
-    el.classList.toggle('spent', avail <= 0);
+    const n = L.counts[c];
+    el.classList.toggle('picked', L.path.includes(c));
     const pips = el.querySelector('.pips');
-    pips.replaceChildren(...Array.from({ length: t.left }, (_, k) => h('i', { class: `pip${k >= avail ? ' held' : ''}` })));
-    el.setAttribute('aria-label', `${UP(t.letter)}, ${avail} ${avail === 1 ? 'use' : 'uses'} left`);
+    if (pips.childElementCount !== n) pips.replaceChildren(...Array.from({ length: n }, () => h('i', { class: 'pip' })));
+    el.setAttribute('aria-label', `${UP(letter)}, used by ${n} more ${n === 1 ? 'word' : 'words'}`);
   });
+  drawTrail();
+}
+
+// a soft line through the tiles being swiped
+function drawTrail() {
+  if (!game) return;
+  const { trail, line, tray, tiles } = game.els;
+  const path = game.level.path;
+  if (path.length < 2) {
+    line.setAttribute('points', '');
+    return;
+  }
+  const box = tray.getBoundingClientRect();
+  trail.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
+  const pts = path.map((c) => {
+    const r = tiles[c].parentNode.getBoundingClientRect();
+    return `${(r.left + r.width / 2 - box.left).toFixed(1)},${(r.top + r.height / 2 - box.top).toFixed(1)}`;
+  });
+  line.setAttribute('points', pts.join(' '));
 }
 
 function renderStick(missWord) {
-  const { rail, erase, ok } = game.els;
-  const word = missWord ?? game.level.word;
+  const { rail } = game.els;
+  const word = missWord ?? (game.level.word || game.typed || '');
   rail.classList.toggle('miss', !!missWord);
   if (!word && game.msg) {
     const m = h('span', { class: `rail-msg${game.msg.star ? ' star' : ''}`, role: 'status' });
@@ -346,12 +364,10 @@ function renderStick(missWord) {
     m.append(game.msg.text);
     rail.replaceChildren(m);
   } else if (!word) {
-    rail.replaceChildren(h('span', { class: 'hintline' }, 'Tap the letters to spell a word'));
+    rail.replaceChildren(h('span', { class: 'hintline' }, 'Slide across the letters to spell a word'));
   } else {
     rail.replaceChildren(...[...word].map((c) => h('span', { class: 'mini' }, c)));
   }
-  erase.hidden = !word || !!missWord;
-  ok.hidden = !word || word.length < 3 || !!missWord;
 }
 
 function renderExtras(bump) {
@@ -373,16 +389,13 @@ function chooseRow(i) {
   renderBoard();
 }
 
-// ---- input: tap tiles one by one, or slide across them --------------------------------------
-function tapTile(id) {
-  const L = game.level;
-  if (!L.tap(id)) return false;
-  game.msg = null;
-  sfx.tap(L.selection.length - 1);
-  buzz(8);
-  renderTray();
-  renderStick();
-  return true;
+// ---- input: slide a finger across touching tiles; lifting it tries the word -----------------
+function cellAt(x, y, g) {
+  for (const [c, r] of g.rects) {
+    const inset = r.width * 0.16;
+    if (x >= r.left + inset && x <= r.right - inset && y >= r.top + inset && y <= r.bottom - inset) return c;
+  }
+  return -1;
 }
 
 function onTrayDown(e) {
@@ -390,76 +403,73 @@ function onTrayDown(e) {
   const tileEl = e.target.closest('.tile');
   if (!tileEl) return;
   e.preventDefault();
-  const id = +tileEl.dataset.id;
-  if (game.level.available(id) <= 0) {
-    tileEl.classList.remove('nudge');
-    void tileEl.offsetWidth;
-    tileEl.classList.add('nudge');
-    return;
-  }
+  const c = +tileEl.dataset.cell;
+  const L = game.level;
+  if (!L.start(c)) return;
+  game.typed = '';
+  game.msg = null;
   const rects = new Map();
-  game.els.tiles.forEach((el, k) => el.isConnected && rects.set(k, el.getBoundingClientRect()));
-  game.gesture = { pointer: e.pointerId, path: [id], rects, dragged: false };
+  game.els.tiles.forEach((el, k) => L.alive[k] && el.isConnected && rects.set(k, el.getBoundingClientRect()));
+  game.gesture = { pointer: e.pointerId, rects, moved: false };
   try { game.els.tray.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-  tapTile(id);
+  sfx.tap(0);
+  buzz(8);
+  renderTray();
+  renderStick();
 }
 
 function onTrayMove(e) {
   const g = game?.gesture;
   if (!g || e.pointerId !== g.pointer) return;
-  for (const [id, r] of g.rects) {
-    const inset = r.width * 0.2;
-    if (e.clientX < r.left + inset || e.clientX > r.right - inset || e.clientY < r.top + inset || e.clientY > r.bottom - inset) continue;
-    const last = g.path[g.path.length - 1];
-    if (id === last) return;
-    if (g.path.length >= 2 && id === g.path[g.path.length - 2]) {
-      g.path.pop();
-      game.level.pop();
-      g.dragged = true;
-      renderTray();
-      renderStick();
-      return;
-    }
-    if (tapTile(id)) {
-      g.path.push(id);
-      g.dragged = true;
-    }
-    return;
+  const c = cellAt(e.clientX, e.clientY, g);
+  if (c < 0) return;
+  const res = game.level.extend(c);
+  if (res === 'none') return;
+  g.moved = true;
+  if (res === 'add') {
+    sfx.tap(game.level.path.length - 1);
+    buzz(8);
   }
+  renderTray();
+  renderStick();
 }
 
 function onTrayUp(e) {
   const g = game?.gesture;
   if (!g || e.pointerId !== g.pointer) return;
   game.gesture = null;
-  if (g.dragged && g.path.length >= 2 && game.level.word.length >= 3) trySubmit();
-  else if (game.level.shouldAutoSubmit()) trySubmit();
+  const L = game.level;
+  if (L.path.length >= 2) return trySubmit();
+  L.clear();
+  renderTray();
+  toast('Slide your finger across the letters');
 }
 
-function eraseLetter() {
-  if (!game || game.busy) return;
-  if (game.level.pop() != null) {
-    renderTray();
-    renderStick();
-  }
-}
-
+// on a computer, typing works too: the letters must still form a chain of touching tiles
 addEventListener('keydown', (e) => {
   if (!game || game.busy || document.querySelector('.veil') || e.metaKey || e.ctrlKey || e.altKey) return;
-  const L = game.level;
-  if (/^[a-z]$/i.test(e.key)) {
-    const ch = e.key.toLowerCase();
-    const tile = L.tiles.filter((t) => t.letter === ch && L.available(t.id) > 0).sort((a, b) => L.available(b.id) - L.available(a.id))[0];
-    if (tile) {
-      tapTile(tile.id);
-      if (L.shouldAutoSubmit()) trySubmit();
-    }
-  } else if (e.key === 'Backspace') eraseLetter();
-  else if (e.key === 'Enter') trySubmit();
-  else if (e.key === 'Escape') {
-    L.clear();
-    renderTray();
+  game.typed = game.typed || '';
+  if (/^[a-z]$/i.test(e.key) && game.typed.length < 8) {
+    game.typed += e.key.toLowerCase();
+    game.msg = null;
+    sfx.tap(game.typed.length - 1);
     renderStick();
+  } else if (e.key === 'Backspace') {
+    game.typed = game.typed.slice(0, -1);
+    renderStick();
+  } else if (e.key === 'Escape') {
+    game.typed = '';
+    renderStick();
+  } else if (e.key === 'Enter' && game.typed) {
+    const typed = game.typed;
+    game.typed = '';
+    const path = game.level.findPath(typed);
+    if (!path) {
+      renderStick();
+      return toast('Those letters do not connect');
+    }
+    game.level.path = path;
+    trySubmit();
   }
 });
 
@@ -469,13 +479,14 @@ function trySubmit() {
   const L = game.level;
   const minis = [...game.els.rail.querySelectorAll('.mini')].map((m) => m.getBoundingClientRect());
   const r = L.submit();
+  game.typed = '';
   switch (r.kind) {
     case 'answer': {
       if (game.row === r.row) game.row = -1;
       sfx.word();
       buzz(20);
       flyToRow(r.row, minis);
-      renderTray(r.used);
+      renderTray(r.gone);
       renderStick();
       saveGame();
       if (L.complete) levelDone();
@@ -484,22 +495,19 @@ function trySubmit() {
     case 'extra':
       prefs.extras++;
       sfx.extra();
+      renderTray();
       toast(`Extra word: ${UP(r.word)}`, true);
       renderExtras(true);
-      renderTray();
-      renderStick();
       saveGame();
       break;
     case 'extra-again':
-      toast(`${UP(r.word)} is already in your extra words`);
       renderTray();
-      renderStick();
+      toast(`${UP(r.word)} is already an extra word`);
       break;
     case 'again':
+      renderTray();
       toast(`${UP(r.word)} is already on the board`);
       flash(game.els.rows[r.row]);
-      renderTray();
-      renderStick();
       break;
     case 'miss': {
       sfx.miss();
@@ -514,14 +522,10 @@ function trySubmit() {
       }, 520);
       break;
     }
-    case 'short': {
-      const rail = game.els.rail;
-      rail.classList.remove('miss');
-      void rail.offsetWidth;
-      rail.classList.add('miss');
-      setTimeout(() => rail.classList.remove('miss'), 460);
+    case 'short':
+      renderTray();
+      toast('Words need at least 3 letters');
       break;
-    }
   }
 }
 
@@ -568,43 +572,29 @@ function flyToRow(row, from) {
   });
 }
 
-function useHint() {
-  if (!game || game.busy) return;
-  const L = game.level;
-  const r = L.hint(game.row);
+function afterHint(r) {
   if (!r) return;
   sfx.hint();
-  if (r.solvedRow != null) {
-    if (game.row === r.solvedRow) game.row = -1;
-    renderBoard([r.row, r.pos]);
-    flash(game.els.rows[r.row]);
+  if (r.solvedRows.includes(game.row)) game.row = -1;
+  renderBoard(r.spots);
+  if (r.solvedRows.length) {
+    r.solvedRows.forEach((row) => flash(game.els.rows[row]));
     sfx.word();
-    renderTray(r.used);
+    renderTray(r.gone);
     renderStick();
-    saveGame();
-    if (L.complete) levelDone();
-    return;
   }
-  renderBoard([r.row, r.pos]);
   saveGame();
+  if (game.level.complete) levelDone();
 }
 
-function doShuffle() {
+function useHint() {
   if (!game || game.busy) return;
-  const before = new Map(game.els.tiles.map((el, id) => [id, el.isConnected ? el.getBoundingClientRect() : null]));
-  game.level.shuffle();
-  sfx.shuffle();
-  renderTray();
-  renderStick();
-  if (reduceMotion) return saveGame();
-  game.els.tiles.forEach((el, id) => {
-    const a = before.get(id);
-    if (!a || !el.isConnected) return;
-    const b = el.getBoundingClientRect();
-    if (a.left === b.left && a.top === b.top) return;
-    el.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.3,.8,.3,1)' });
-  });
-  saveGame();
+  afterHint(game.level.hint(game.row));
+}
+
+function useBigHint() {
+  if (!game || game.busy) return;
+  afterHint(game.level.bigHint(5));
 }
 
 function levelDone() {
@@ -775,7 +765,7 @@ function showExtras() {
       { class: 'sheet' },
       h('p', { class: 'kicker' }, 'Extra words'),
       h('h2', null, words.length ? `${words.length} found here` : 'None yet'),
-      h('p', null, 'Real words that are not in the rows count as extra words. They do not use up any letters.'),
+      h('p', null, 'Real words that are not in the rows count as extra words. They do not change the letters.'),
       words.length ? h('div', { class: 'extras-list' }, words.map((w) => h('span', null, w))) : null,
       h('p', { class: 'note' }, `Extra words found in all levels: ${prefs.extras}`),
       h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: closeVeil }, 'Back to the puzzle')),
@@ -783,8 +773,8 @@ function showExtras() {
   );
 }
 
-function demoTile(letter, uses, held = 0) {
-  return h('span', { class: 'tile' }, h('span', null, letter), h('span', { class: 'pips' }, Array.from({ length: uses }, (_, k) => h('i', { class: `pip${k >= uses - held ? ' held' : ''}` }))));
+function demoTile(letter, dots, picked = false) {
+  return h('span', { class: `tile${picked ? ' picked' : ''}` }, h('span', null, letter), h('span', { class: 'pips' }, Array.from({ length: dots }, () => h('i', { class: 'pip' }))));
 }
 function demoRow(word, solved) {
   return h('div', { class: `row${solved ? ' solved' : ''}` }, [...word].map((c) => h('span', { class: 'slot' }, solved ? c : '')));
@@ -798,9 +788,12 @@ function showHelp() {
       { class: 'sheet' },
       h('h2', null, 'How to play'),
       step(h('div', { class: 'demo-stack' }, demoRow('sun', true), demoRow('nest', false)), 'Each row of boxes is a hidden word. Fill every row to finish the level.'),
-      step(h('div', { class: 'demo' }, demoTile('s', 1)), 'Tap letters to spell a word, or slide your finger across them. A right word drops into its row.'),
-      step(h('div', { class: 'demo' }, demoTile('e', 3, 1)), 'The dots show how many more times you can use a letter. Every dot is needed, so they also tell you which letters are left.'),
-      step(h('span', { class: 'demo-icon', html: ICON.bulb }), 'Stuck? Hint shows a letter, and it is always free. Tap a row first to get a hint for that word.'),
+      step(
+        h('div', { class: 'demo demo-swipe' }, demoTile('s', 1, true), demoTile('u', 2, true), demoTile('n', 1, true)),
+        'Slide your finger across letters that touch, up, down or sideways (not corner to corner). Lift your finger to try the word.',
+      ),
+      step(h('div', { class: 'demo' }, demoTile('e', 3)), 'The dots show how many of the words still to find use that letter. When no word needs a letter any more, it goes away.'),
+      step(h('span', { class: 'demo-icon', html: ICON.bulb }), 'Hint shows one letter and Big hint shows five. Both are always free. Tap a row first to aim Hint at that word.'),
       step(h('span', { class: 'demo-icon', html: ICON.star }), 'Real words that are not in the rows count as extra words. There is no timer, so take your time.'),
       h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: closeVeil }, 'Got it')),
     ),
@@ -887,17 +880,25 @@ window.__letterfield = {
   showPostcard: (fi, n) => showPostcard(fi, n ?? (fi + 1) * LEVELS_PER_FIELD),
   setDone(n) { prefs.done = n; prefs.cur = null; persist(); },
   trySubmit,
-  tapTile,
   useHint,
-  doShuffle,
+  useBigHint,
   chooseRow,
-  // spell a word through the same path as tapping its tiles
-  spell(word) {
-    const L = game.level;
-    for (const ch of word) {
-      const t = L.tiles.find((t) => t.letter === ch && L.available(t.id) > 0);
-      if (t) tapTile(t.id);
-    }
+  // swipe a word along its chain of tiles, as a finger would
+  swipe(word) {
+    const path = game.level.findPath(word);
+    if (!path) return false;
+    game.level.path = path;
+    trySubmit();
+    return true;
+  },
+  // hold a partly swiped word on screen
+  hold(word) {
+    const path = game.level.findPath(word);
+    if (!path) return false;
+    game.level.path = path;
+    renderTray();
+    renderStick();
+    return true;
   },
 };
 

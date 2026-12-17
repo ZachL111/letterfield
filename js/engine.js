@@ -1,91 +1,119 @@
 // The rules of a Letterfield level, kept apart from the page so they can be tested on their own.
 //
-// A level is a list of answer words (one per row) and a set of letter tiles. Each tile can be
-// used a limited number of times; the counts add up to exactly the letters the answers need.
-// Spelling an answer uses up its letters. Spelling another real word counts as an extra word
-// and uses nothing, so the player can never paint themselves into a corner.
+// A level is a small grid of letter tiles and a list of answer words, one per row. A word is
+// spelled by sliding across tiles that touch side by side (up, down, left or right), each tile
+// once per word. Every answer runs along one fixed chain of tiles. A tile's number is how many
+// answers still to find go through it; when no remaining answer needs a tile, it is taken away
+// and leaves a gap. Real words that are not answers count as extra words and change nothing.
 
 export class Level {
   constructor(def, dictionary, saved = null) {
+    this.cols = def.g[0];
+    this.rows = def.g[1];
+    this.letters = [...def.c];
     this.answers = def.w.slice();
-    this.tiles = def.t.map(([letter, uses], id) => ({ id, letter, uses, left: uses }));
+    this.routes = def.r.map((r) => r.slice());
     this.dictionary = dictionary;
     this.solved = new Array(this.answers.length).fill(false);
     this.revealed = this.answers.map((w) => new Array(w.length).fill(false));
     this.extras = [];
-    this.selection = [];
-    // positions[id] = cell in the tray grid
-    this.cells = def.t.length;
-    this.positions = this.tiles.map((t) => t.id);
+    this.path = [];
+    this.alive = new Array(this.cells).fill(true);
     if (saved) this.restore(saved);
+    this.recount();
   }
 
-  // ---- reading state -------------------------------------------------------------------
+  get cells() {
+    return this.cols * this.rows;
+  }
+
+  // Recount every tile and take away the ones no remaining answer needs. Returns those cells.
+  recount() {
+    this.counts = new Array(this.cells).fill(0);
+    this.answers.forEach((_, i) => {
+      if (!this.solved[i]) for (const c of this.routes[i]) this.counts[c]++;
+    });
+    const gone = [];
+    for (let c = 0; c < this.cells; c++) {
+      if (this.alive[c] && this.counts[c] === 0) {
+        this.alive[c] = false;
+        gone.push(c);
+      }
+    }
+    return gone;
+  }
+
+  adjacent(a, b) {
+    const ra = Math.floor(a / this.cols);
+    const rb = Math.floor(b / this.cols);
+    return Math.abs(ra - rb) + Math.abs((a % this.cols) - (b % this.cols)) === 1;
+  }
+
   get word() {
-    return this.selection.map((id) => this.tiles[id].letter).join('');
-  }
-
-  pending(id) {
-    let n = 0;
-    for (const s of this.selection) if (s === id) n++;
-    return n;
-  }
-
-  available(id) {
-    return this.tiles[id].left - this.pending(id);
+    return this.path.map((c) => this.letters[c]).join('');
   }
 
   get complete() {
     return this.solved.every(Boolean);
   }
 
-  get lettersLeft() {
-    return this.tiles.reduce((n, t) => n + t.left, 0);
+  get total() {
+    return this.counts.reduce((a, b) => a + b, 0);
   }
 
-  rowFor(word) {
-    return this.answers.indexOf(word);
-  }
-
-  // ---- spelling ----------------------------------------------------------------------
-  tap(id) {
-    if (!this.tiles[id] || this.available(id) <= 0) return false;
-    if (this.selection.length >= 8) return false;
-    this.selection.push(id);
+  // ---- swiping ---------------------------------------------------------------------------
+  start(cell) {
+    if (!this.alive[cell]) return false;
+    this.path = [cell];
     return true;
   }
 
-  pop() {
-    return this.selection.pop();
+  // Move onto a tile while swiping: 'add' it, step 'back' onto the previous tile, or 'none'.
+  extend(cell) {
+    const p = this.path;
+    if (!p.length || !this.alive[cell]) return 'none';
+    const last = p[p.length - 1];
+    if (cell === last) return 'none';
+    if (p.length >= 2 && cell === p[p.length - 2]) {
+      p.pop();
+      return 'back';
+    }
+    if (p.includes(cell) || !this.adjacent(last, cell) || p.length >= 8) return 'none';
+    p.push(cell);
+    return 'add';
   }
 
   clear() {
-    this.selection = [];
+    this.path = [];
   }
 
-  // Should the current word go in on its own, without pressing the check button?
-  // Yes when it is an answer still to find and no longer answer still to find begins with it.
-  shouldAutoSubmit() {
-    const w = this.word;
-    if (w.length < 3) return false;
-    const row = this.rowFor(w);
-    if (row < 0 || this.solved[row]) return false;
-    return !this.answers.some((a, i) => !this.solved[i] && a !== w && a.startsWith(w));
+  // A chain of live, touching tiles that spells the word, or null.
+  findPath(word) {
+    const path = [];
+    const walk = (cell, k) => {
+      if (!this.alive[cell] || this.letters[cell] !== word[k] || path.includes(cell)) return false;
+      path.push(cell);
+      if (k === word.length - 1) return true;
+      for (let n = 0; n < this.cells; n++) if (this.adjacent(cell, n) && walk(n, k + 1)) return true;
+      path.pop();
+      return false;
+    };
+    for (let c = 0; c < this.cells; c++) if (walk(c, 0)) return path;
+    return null;
   }
 
-  // Try the current word. Returns what happened; the selection is cleared in every case
-  // except 'short' (fewer than three letters), so the player can keep going.
+  // Lift the finger: try the word on the current path. The path is cleared in every case.
   submit() {
     const w = this.word;
+    const used = this.path.slice();
+    this.path = [];
     if (w.length < 3) return { kind: 'short', word: w };
-    const used = this.selection.slice();
-    this.selection = [];
-    const row = this.rowFor(w);
+    const row = this.answers.indexOf(w);
     if (row >= 0) {
       if (this.solved[row]) return { kind: 'again', word: w, row };
-      for (const id of used) this.tiles[id].left--;
       this.solved[row] = true;
-      return { kind: 'answer', word: w, row, used };
+      const gone = this.recount();
+      return { kind: 'answer', word: w, row, used, gone };
     }
     if (this.dictionary.has(w)) {
       if (this.extras.includes(w)) return { kind: 'extra-again', word: w };
@@ -96,63 +124,55 @@ export class Level {
   }
 
   // ---- help --------------------------------------------------------------------------
-  // Show one more letter. Goes to the given row if it still has a hidden letter, otherwise to
-  // the unsolved row with the fewest hidden letters (the top one on a tie). A row with every
-  // letter shown counts as found and uses up its letters.
-  hint(preferRow = -1) {
-    const hidden = (i) => this.revealed[i].filter((r) => !r).length;
-    let row = -1;
-    if (preferRow >= 0 && !this.solved[preferRow] && hidden(preferRow) > 0) row = preferRow;
-    if (row < 0) {
-      let best = Infinity;
-      this.answers.forEach((_, i) => {
-        if (this.solved[i]) return;
-        const h = hidden(i);
-        if (h > 0 && h < best) {
-          best = h;
-          row = i;
-        }
-      });
+  hiddenIn(row) {
+    return this.revealed[row].filter((r) => !r).length;
+  }
+
+  // Show one letter. A chosen row gets it if it still has a hidden letter. Otherwise a row whose
+  // first letter is still hidden gets its first letter, and once every first letter shows, the
+  // row with the fewest hidden letters gets its next one. A row with every letter showing counts
+  // as found.
+  hint(preferRow = -1, random = Math.random) {
+    const open = this.answers.map((_, i) => i).filter((i) => !this.solved[i] && this.hiddenIn(i) > 0);
+    if (!open.length) return null;
+    let row;
+    if (open.includes(preferRow)) row = preferRow;
+    else {
+      const noFirst = open.filter((i) => !this.revealed[i][0]);
+      if (noFirst.length) row = noFirst[Math.floor(random() * noFirst.length)];
+      else row = open.reduce((best, i) => (this.hiddenIn(i) < this.hiddenIn(best) ? i : best), open[0]);
     }
-    if (row < 0) return null;
     const pos = this.revealed[row].indexOf(false);
-    this.revealed[row][pos] = true;
-    const result = { kind: 'hint', row, pos, letter: this.answers[row][pos] };
-    if (this.revealed[row].every(Boolean)) {
-      this.selection = [];
-      const used = this.spendWord(this.answers[row]);
-      this.solved[row] = true;
-      result.solvedRow = row;
-      result.used = used;
-    }
-    return result;
+    return this.reveal([[row, pos]]);
   }
 
-  // Take a word's letters from the tiles with the most uses left.
-  spendWord(word) {
-    const used = [];
-    for (const ch of word) {
-      const tile = this.tiles
-        .filter((t) => t.letter === ch && t.left > 0)
-        .sort((a, b) => b.left - a.left)[0];
-      if (!tile) throw new Error(`no tile left for ${ch}`);
-      tile.left--;
-      used.push(tile.id);
-    }
-    return used;
-  }
-
-  shuffle(random = Math.random) {
-    const live = this.tiles.filter((t) => t.left > 0).map((t) => t.id);
-    const cells = Array.from({ length: this.cells }, (_, i) => i);
-    for (let i = cells.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      [cells[i], cells[j]] = [cells[j], cells[i]];
-    }
-    live.forEach((id, k) => {
-      this.positions[id] = cells[k];
+  // Show up to five letters scattered over the rows still to find.
+  bigHint(count = 5, random = Math.random) {
+    const spots = [];
+    this.answers.forEach((w, i) => {
+      if (this.solved[i]) return;
+      this.revealed[i].forEach((r, k) => !r && spots.push([i, k]));
     });
-    this.selection = [];
+    if (!spots.length) return null;
+    for (let i = spots.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [spots[i], spots[j]] = [spots[j], spots[i]];
+    }
+    return this.reveal(spots.slice(0, count));
+  }
+
+  reveal(spots) {
+    for (const [row, pos] of spots) this.revealed[row][pos] = true;
+    const solvedRows = [];
+    for (const row of new Set(spots.map((s) => s[0]))) {
+      if (!this.solved[row] && this.revealed[row].every(Boolean)) {
+        this.solved[row] = true;
+        solvedRows.push(row);
+      }
+    }
+    const gone = solvedRows.length ? this.recount() : [];
+    if (solvedRows.length) this.path = [];
+    return { kind: 'hint', spots, solvedRows, gone };
   }
 
   // ---- saving ------------------------------------------------------------------------
@@ -161,39 +181,21 @@ export class Level {
       s: this.solved.map((b) => (b ? 1 : 0)),
       r: this.revealed.map((row) => row.map((b) => (b ? 1 : 0)).join('')),
       e: this.extras.slice(),
-      l: this.tiles.map((t) => t.left),
-      p: this.positions.slice(),
     };
   }
 
   restore(saved) {
     try {
-      if (saved.s?.length === this.answers.length) this.solved = saved.s.map(Boolean);
-      if (saved.r?.length === this.answers.length)
+      if (Array.isArray(saved.s) && saved.s.length === this.answers.length) this.solved = saved.s.map(Boolean);
+      if (Array.isArray(saved.r) && saved.r.length === this.answers.length)
         this.revealed = saved.r.map((str, i) =>
-          str.length === this.answers[i].length ? [...str].map((c) => c === '1') : new Array(this.answers[i].length).fill(false));
+          typeof str === 'string' && str.length === this.answers[i].length ? [...str].map((c) => c === '1') : new Array(this.answers[i].length).fill(false),
+        );
       if (Array.isArray(saved.e)) this.extras = saved.e.filter((w) => typeof w === 'string');
-      if (saved.l?.length === this.tiles.length) saved.l.forEach((n, i) => (this.tiles[i].left = Math.max(0, Math.min(this.tiles[i].uses, n | 0))));
-      if (saved.p?.length === this.tiles.length) this.positions = saved.p.slice();
-      // if the save and the tile counts disagree, rebuild the counts from the solved rows
-      const need = {};
-      this.answers.forEach((w, i) => {
-        if (!this.solved[i]) for (const ch of w) need[ch] = (need[ch] || 0) + 1;
-      });
-      const have = {};
-      for (const t of this.tiles) have[t.letter] = (have[t.letter] || 0) + t.left;
-      const ok = Object.keys({ ...need, ...have }).every((ch) => (need[ch] || 0) === (have[ch] || 0));
-      if (!ok) {
-        for (const t of this.tiles) t.left = t.uses;
-        this.answers.forEach((w, i) => this.solved[i] && this.spendWord(w));
-      }
     } catch (e) {
-      // a broken save just means starting the level fresh
-      this.solved.fill(false);
+      this.solved = new Array(this.answers.length).fill(false);
       this.revealed = this.answers.map((w) => new Array(w.length).fill(false));
       this.extras = [];
-      for (const t of this.tiles) t.left = t.uses;
-      this.positions = this.tiles.map((t) => t.id);
     }
   }
 }

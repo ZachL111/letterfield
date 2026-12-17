@@ -219,7 +219,8 @@ body[data-screen='home'] #bg::after {
 @keyframes wave { 40% { transform: translateY(-7px); } }
 
 /* the composing stick: the word being spelled */
-.stick { display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; align-items: center; margin: 8px 0 10px; position: relative; }
+.stick { display: flex; justify-content: center; margin: 8px 0 10px; position: relative; }
+.stick .rail { flex: 0 1 auto; width: min(100%, 340px); }
 .rail {
   height: 58px; border-radius: 16px; min-width: 0;
   display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 8px;
@@ -259,7 +260,8 @@ body[data-screen='home'] #bg::after {
 
 /* the type case: letter tiles in their compartments */
 .tray {
-  display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+  position: relative;
+  display: grid; grid-template-columns: repeat(var(--cols, 4), var(--tile)); justify-content: center; gap: 10px;
   padding: 14px; border-radius: 26px; margin: 0 auto; width: 100%;
   background: rgba(22, 28, 24, .86);
   background: color-mix(in srgb, var(--panel) 86%, transparent);
@@ -273,8 +275,10 @@ body[data-screen='home'] #bg::after {
   background: rgba(0, 0, 0, .26);
   box-shadow: inset 0 3px 6px rgba(0, 0, 0, .4), inset 0 -1px 0 rgba(255, 255, 255, .07);
 }
+.trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; }
+.trail polyline { fill: none; stroke: color-mix(in srgb, var(--accent) 70%, #fff); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; opacity: .55; }
 .tile {
-  position: absolute; inset: 0; border: 0; padding: 0 0 calc(var(--tile) * .13);
+  position: absolute; inset: 0; border: 0; padding: 0 0 calc(var(--tile) * .13); cursor: pointer;
   border-radius: calc(var(--tile) * .2);
   background: linear-gradient(180deg, #fcf7ee, var(--paper-2));
   box-shadow: 0 4px 0 var(--paper-edge), 0 8px 12px rgba(0, 0, 0, .35);
@@ -290,7 +294,6 @@ body[data-screen='home'] #bg::after {
   transform: translateY(-4px);
   box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--accent), 0 8px 0 var(--paper-edge), 0 14px 18px rgba(0, 0, 0, .35);
 }
-.tile.spent { background: linear-gradient(180deg, #f3ead9, #e3d2b2); }
 .tile.gone { animation: gone .35s ease forwards; }
 @keyframes gone { to { transform: scale(.4); opacity: 0; } }
 .tile.nudge { animation: shake .3s ease; }
@@ -366,11 +369,14 @@ body[data-screen='home'] #bg::after {
 .extras-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
 .extras-list span { background: #fff; border: 1px solid rgba(42, 35, 31, .15); border-radius: 8px; padding: 5px 10px; font: 700 18px/1.2 var(--serif); text-transform: uppercase; letter-spacing: .04em; }
 
-.help-step { display: grid; grid-template-columns: 92px 1fr; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid rgba(42, 35, 31, .12); }
+.help-step { display: grid; grid-template-columns: 112px 1fr; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid rgba(42, 35, 31, .12); }
 .help-step:last-of-type { border-bottom: 0; }
 .help-step p { margin: 0; font-size: 18px; }
 .demo { display: flex; gap: 4px; justify-content: center; }
-.demo .tile { position: relative; inset: auto; --tile: 52px; --pip: 6px; --pip-gap: 4px; width: 52px; height: 52px; }
+.demo .tile { position: relative; inset: auto; --tile: 48px; --pip: 6px; --pip-gap: 4px; width: 48px; height: 48px; }
+.demo-swipe { gap: 6px; }
+.demo-swipe .tile { --tile: 30px; width: 30px; height: 30px; font-size: 18px; padding-bottom: 6px; border-radius: 7px; box-shadow: 0 2px 0 var(--paper-edge), 0 0 0 2px #fff, 0 0 0 4px var(--accent); transform: none; }
+.demo-swipe .tile .pips { bottom: 3px; --pip: 4px; --pip-gap: 2px; }
 .demo .slot, .demo-stack .slot { --slot: 20px; border-radius: 5px; border-color: rgba(42, 35, 31, .35); background: rgba(42, 35, 31, .06); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
 .demo-stack .row { gap: 3px; cursor: default; padding: 0; margin: 0; }
 .demo .row.solved .slot { box-shadow: 0 2px 0 var(--paper-edge); }
@@ -441,7 +447,7 @@ body[data-screen='home'] #bg::after {
   .bar { min-height: 50px; }
   .round { width: 46px; height: 46px; }
   .level-no { font-size: 22px; }
-  .stick { margin: 6px 0 8px; grid-template-columns: 46px 1fr 46px; }
+  .stick { margin: 6px 0 8px; }
   .rail { height: 50px; }
   .mini { height: 40px; width: 36px; font-size: 24px; }
   .tools { padding-top: 8px; gap: 48px; }

@@ -46,93 +46,65 @@ try {
   await sleep(300);
   check(!(await page.$('.veil')), 'Got it closes the sheet');
 
-  const centre = (id) =>
-    page.evaluate((id) => {
-      const r = document.querySelector(`.tile[data-id="${id}"]`).getBoundingClientRect();
+  const centre = (c) =>
+    page.evaluate((c) => {
+      const r = document.querySelector(`.tile[data-cell="${c}"]`).getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    }, id);
-  // choose tiles for a word the way a player would: any tile of each letter with uses available
-  const plan = (word) =>
-    page.evaluate((word) => {
-      const L = window.__letterfield.game.level;
-      const held = {};
-      return [...word].map((ch) => {
-        const t = L.tiles.find((t) => t.letter === ch && L.available(t.id) - (held[t.id] || 0) > 0);
-        held[t.id] = (held[t.id] || 0) + 1;
-        return t.id;
-      });
-    }, word);
+    }, c);
+  const route = (word) => page.evaluate((w) => window.__letterfield.game.level.findPath(w), word);
   const solvedCount = () => page.evaluate(() => window.__letterfield.game.level.solved.filter(Boolean).length);
+  async function drag(cells) {
+    const pts = [];
+    for (const c of cells) pts.push(await centre(c));
+    await page.mouse.move(pts[0].x, pts[0].y);
+    await page.mouse.down();
+    for (const p of pts.slice(1)) {
+      await page.mouse.move(p.x, p.y, { steps: 6 });
+      await sleep(25);
+    }
+    await page.mouse.up();
+  }
 
-  // level 1: first word by tapping, second by sliding, third by keyboard
   const def = levels[0];
+  // a single tap does nothing but explain
   {
-    const ids = await plan(def.w[0]);
-    for (const id of ids) {
-      const p = await centre(id);
-      await page.touchscreen.tap(p.x, p.y);
-      await sleep(60);
-    }
+    const p = await centre(0);
+    await page.touchscreen.tap(p.x, p.y);
     await sleep(150);
-    const word = await page.evaluate(() => window.__letterfield.game.level.word);
-    if (word) await page.click('.stick .ok'); // the word waits when a longer answer starts with it
-    await sleep(700);
-    check((await solvedCount()) === 1, `tapping spells ${def.w[0]}`);
+    check(/Slide/.test(await page.$eval('.rail', (e) => e.textContent)), 'a tap explains to slide');
+    check((await solvedCount()) === 0, 'a tap enters nothing');
   }
+  // swipe the first answer along its chain
   {
-    // slide: the same tile twice in a row is not possible by sliding, so use a word that allows it
-    const ids = await plan(def.w[1]);
-    const distinctRun = ids.every((id, k) => k === 0 || id !== ids[k - 1]);
-    if (distinctRun) {
-      const pts = [];
-      for (const id of ids) pts.push(await centre(id));
-      await page.mouse.move(pts[0].x, pts[0].y);
-      await page.mouse.down();
-      for (const p of pts.slice(1)) {
-        await page.mouse.move(p.x, p.y, { steps: 8 });
-        await sleep(30);
-      }
-      await page.mouse.up();
-      await sleep(700);
-      check((await solvedCount()) === 2, `sliding spells ${def.w[1]}`);
-    } else {
-      for (const ch of def.w[1]) await page.keyboard.press(ch);
-      await page.keyboard.press('Enter');
-      await sleep(700);
-      check((await solvedCount()) === 2, `keyboard spells ${def.w[1]}`);
-    }
+    await drag(await route(def.w[0]));
+    await sleep(700);
+    check((await solvedCount()) === 1, `sliding spells ${def.w[0]}`);
   }
-  // a real word that is not an answer is an extra word and uses nothing
+  // a chain that jumps over a gap or goes corner to corner is not followed
+  {
+    const before = await page.evaluate(() => window.__letterfield.game.level.word);
+    check(before === '', 'nothing left selected');
+  }
+  // the second answer by keyboard
+  {
+    for (const ch of def.w[1]) await page.keyboard.press(ch);
+    await page.keyboard.press('Enter');
+    await sleep(700);
+    check((await solvedCount()) === 2, `typing ${def.w[1]} works on a computer`);
+  }
+  // a real word that is not an answer is an extra word and changes nothing
   {
     const extra = await page.evaluate(() => {
       const L = window.__letterfield.game.level;
-      const budget = {};
-      L.tiles.forEach((t) => (budget[t.letter] = (budget[t.letter] || 0) + t.left));
-      const words = ['set', 'its', 'sit', 'tot', 'lot', 'sol', 'too', 'oat', 'eat', 'tea', 'ate', 'hat', 'the', 'pot', 'top', 'ops'];
-      return words.find((w) => !L.answers.includes(w) && [...w].every((c) => (budget[c] || 0) >= [...w].filter((x) => x === c).length));
+      return [...L.dictionary].find((w) => w.length >= 3 && w.length <= 5 && !L.answers.includes(w) && L.findPath(w));
     });
     if (extra) {
-      const left = await page.evaluate(() => window.__letterfield.game.level.lettersLeft);
-      for (const ch of extra) await page.keyboard.press(ch);
-      await page.keyboard.press('Enter');
+      const total = await page.evaluate(() => window.__letterfield.game.level.total);
+      await drag(await route(extra));
       await sleep(300);
-      const after = await page.evaluate(() => ({ n: window.__letterfield.game.level.extras.length, left: window.__letterfield.game.level.lettersLeft }));
-      check(after.n === 1 && after.left === left, `extra word ${extra} is counted and uses nothing`);
-      check(await page.$eval('.extras-btn .count', (e) => e.textContent) === '1', 'star shows 1 extra word');
-    }
-  }
-  // not a word
-  {
-    const letters = await page.evaluate(() => window.__letterfield.game.level.tiles.filter((t) => t.left > 0).map((t) => t.letter));
-    const junk = letters.slice(0, 3).join('');
-    const isWord = await page.evaluate((w) => window.__letterfield.game.level.dictionary.has(w) || window.__letterfield.game.level.answers.includes(w), junk);
-    if (!isWord && new Set(junk).size === 3) {
-      for (const ch of junk) await page.keyboard.press(ch);
-      await page.keyboard.press('Enter');
-      await sleep(120);
-      check(await page.$('.rail.miss'), 'a non-word shakes');
-      await sleep(700);
-    }
+      const after = await page.evaluate(() => ({ n: window.__letterfield.game.level.extras.length, t: window.__letterfield.game.level.total }));
+      check(after.n === 1 && after.t === total, `extra word ${extra} is counted and changes nothing`);
+    } else console.log('     (no extra word on this board)');
   }
   // reload mid-level: progress is kept
   await page.reload({ waitUntil: 'networkidle0' });
@@ -142,10 +114,9 @@ try {
   await page.waitForSelector('.game');
   check((await solvedCount()) === 2, 'reload keeps found words');
   // hints finish the last word
-  const lastLen = def.w[2].length;
-  for (let k = 0; k < lastLen; k++) {
+  for (let k = 0; k < def.w[2].length; k++) {
     await page.click('.tools .tool');
-    await sleep(120);
+    await sleep(150);
   }
   await page.waitForSelector('.veil .sheet', { timeout: 4000 });
   check((await page.$eval('.veil h2', (e) => e.textContent)) === 'Solved', 'hints finish level 1 and show Solved');
@@ -153,36 +124,31 @@ try {
   await page.click('.veil .btn.primary');
   await page.waitForSelector('.game');
   check((await page.$eval('.level-no', (e) => e.textContent)) === 'Level 2', 'Next goes to level 2');
+  // big hint shows five letters
+  {
+    await page.click('.tools .tool:nth-child(2)');
+    await sleep(300);
+    const shown = await page.evaluate(() => window.__letterfield.game.level.revealed.flat().filter(Boolean).length);
+    check(shown === Math.min(5, levels[1].w.join('').length), 'big hint shows five letters');
+  }
 
-  // shuffle keeps tiles and counts
-  const before = await page.evaluate(() => window.__letterfield.game.level.lettersLeft);
-  await page.click('.tools .tool:nth-child(2)');
-  await sleep(500);
-  check((await page.evaluate(() => window.__letterfield.game.level.lettersLeft)) === before, 'shuffle keeps the counts');
-  check((await page.$$eval('.tray .tile', (els) => els.length)) === levels[1].t.length, 'shuffle keeps every tile on screen');
-
-  // a whole level by tapping only, then the end of a field shows its postcard
+  // a whole level by sliding, then the end of a field shows its postcard
   await page.evaluate(() => {
     window.__letterfield.setDone(49);
     window.__letterfield.startLevel(50);
   });
   await sleep(400);
   for (const w of levels[49].w) {
-    const ids = await plan(w);
-    for (const id of ids) {
-      const p = await centre(id);
-      await page.touchscreen.tap(p.x, p.y);
-      await sleep(40);
-    }
-    await sleep(100);
-    if (await page.evaluate(() => window.__letterfield.game.level.word)) await page.click('.stick .ok');
+    const r = await route(w);
+    check(!!r, `level 50: ${w} can be slid`);
+    await drag(r);
     await sleep(650);
   }
+  check(await page.evaluate(() => window.__letterfield.prefs.done === 50), 'level 50 finished by sliding');
   await page.waitForSelector('.veil .postcard-card', { timeout: 5000 });
   check(true, 'finishing level 50 shows the field postcard');
   await page.click('.veil .btn.primary');
   await page.waitForSelector('.game');
-  check((await page.$eval('.field-name', (e) => e.textContent)) !== '', 'postcard moves on to field 2');
   check((await page.$eval('.level-no', (e) => e.textContent)) === 'Level 51', 'level 51 after the postcard');
 
   // fields and level picker

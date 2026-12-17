@@ -20,13 +20,11 @@ export function done(name) {
   console.log(`${name}: ok`);
 }
 
-// Spell a word by tapping, for each letter, a tile of that letter with uses still available.
-export function spell(level, word) {
-  level.clear();
-  for (const ch of word) {
-    const tile = level.tiles.find((t) => t.letter === ch && level.available(t.id) > 0);
-    if (!tile) return false;
-    level.tap(tile.id);
-  }
+// Swipe a word: walk any chain of live, touching tiles that spells it.
+export function swipe(level, word) {
+  const path = level.findPath(word);
+  if (!path) return false;
+  level.start(path[0]);
+  for (const c of path.slice(1)) if (level.extend(c) !== 'add') return false;
   return true;
 }
